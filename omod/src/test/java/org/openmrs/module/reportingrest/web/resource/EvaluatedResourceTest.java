@@ -242,6 +242,39 @@ public class EvaluatedResourceTest extends BaseModuleWebContextSensitiveTest {
         resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
     }
 
+    @Test
+    public void testGetEvaluationContextWithParameters_paramFromBodyOverridesDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("onOrBefore", "On or before", Date.class, null, "${start_of_today}", null, false));
+        SimpleObject postBody = new SimpleObject().add("onOrBefore", "2020-01-31");
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, postBody);
+        assertThat(evalContext.getParameterValue("onOrBefore"), is((Object) DateUtil.getDateTime(2020, 1, 31)));
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_unknownUuidFromRequestDoesNotTakeDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterType", "Encounter Type", EncounterType.class, null, "61ae96f4-6afe-4351-b6f8-cd4fc383cce1", null, false));
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext("encounterType", "no-such-uuid"), null, null);
+        assertNull(evalContext.getParameterValue("encounterType"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testGetEvaluationContextWithParameters_unknownUuidFromRequestForRequiredParam() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterType", "Encounter Type", EncounterType.class, null, "61ae96f4-6afe-4351-b6f8-cd4fc383cce1", null, true));
+        resource.getEvaluationContextWithParameters(definition, buildRequestContext("encounterType", "no-such-uuid"), null, null);
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_defaultCanReferToAParamWhoseValueIsItsName() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("label", "Label", String.class, null, "${status}", null, true));
+        definition.addParameter(new Parameter("status", "Status", String.class));
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext("status", "status"), null, null);
+        assertThat(evalContext.getParameterValue("label"), is((Object) "status"));
+    }
+
     private RequestContext buildRequestContext(String... paramNamesAndValues) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         if (paramNamesAndValues != null) {

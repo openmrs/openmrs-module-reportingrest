@@ -96,6 +96,16 @@ public class ReportingRestControllerTest extends BaseModuleWebContextSensitiveTe
         }
     }
 
+    @Test
+    public void testEvaluateReportDataSet_missingParamTakesDefault() throws Exception {
+        ReportDefinition rd = setupReportDefinition();
+        rd.getParameter("gender").setDefaultValue("F");
+        reportDefinitionService.saveDefinition(rd);
+        SimpleObject names = deserialize(handle(getRequest("/reportDataSet/" + rd.getUuid() + "/names")));
+        List<Map> rows = names.get("rows");
+        assertThat(rows.size(), equalTo(3));
+    }
+
     void assertRow(Map row, Object... keysAndValues) {
         for (int i = 0; i < keysAndValues.length; i += 2) {
             assertThat(row.get(keysAndValues[i].toString()), equalTo(keysAndValues[i + 1]));

@@ -150,6 +150,29 @@ public class RunReportTest extends BaseModuleWebContextSensitiveTest {
         Assert.assertTrue(body.contains("dataSets"));
     }
 
+    @Test
+    public void runReport_shouldUseDefaultOfParameterLeftOut() throws Exception {
+        SqlDataSetDefinition dsd = new SqlDataSetDefinition();
+        dsd.setName("names");
+        dsd.addParameter(new Parameter("gender", "Gender", String.class));
+        dsd.setSqlQuery("select n.given_name from person p inner join person_name n on p.person_id = n.person_id where p.gender = :gender");
+
+        ReportDefinition rd = new ReportDefinition();
+        rd.setName("Names Report");
+        rd.addParameter(new Parameter("gender", "Gender", String.class, null, "F", null, true));
+        rd.addDataSetDefinition("names", dsd, Mapped.straightThroughMappings(rd));
+        reportDefinitionService.saveDefinition(rd);
+
+        MockHttpServletRequest request = new MockHttpServletRequest(RequestMethod.POST.toString(),
+                "/rest/v1/reportingrest/runReport/" + rd.getUuid());
+        request.addHeader("content-type", "application/json");
+
+        MockHttpServletResponse response = handle(request);
+
+        Assert.assertEquals(200, response.getStatus());
+        Assert.assertTrue(response.getContentAsString().contains("Collet"));
+    }
+
     MockHttpServletResponse handle(HttpServletRequest request) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         HandlerExecutionChain chain = null;
