@@ -15,6 +15,7 @@ import org.openmrs.module.reporting.evaluation.parameter.Parameter;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.RequestContext;
 import org.openmrs.module.webservices.rest.web.representation.Representation;
+import org.openmrs.module.webservices.rest.web.response.ConversionException;
 import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingResourceDescription;
 import org.openmrs.web.test.BaseModuleWebContextSensitiveTest;
 
@@ -232,6 +233,7 @@ public class EvaluatedResourceTest extends BaseModuleWebContextSensitiveTest {
     public void testGetEvaluationContextWithParameters_missingRequiredParamWithUnresolvableDefault() throws Exception {
         EncounterCohortDefinition definition = new EncounterCohortDefinition();
         definition.addParameter(new Parameter("onOrAfter", "On or after", Date.class, null, "${onOrBefore-364d}", null, true));
+        definition.addParameter(new Parameter("onOrBefore", "On or before", Date.class, null, null, null, false));
         resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
     }
 
@@ -273,6 +275,37 @@ public class EvaluatedResourceTest extends BaseModuleWebContextSensitiveTest {
         definition.addParameter(new Parameter("status", "Status", String.class));
         EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext("status", "status"), null, null);
         assertThat(evalContext.getParameterValue("label"), is((Object) "status"));
+    }
+
+    @Test(expected = ConversionException.class)
+    public void testGetEvaluationContextWithParameters_misspelledExpressionDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("onOrBefore", "On or before", Date.class, null, "${start_of_tody}", null, false));
+        resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
+    }
+
+    @Test(expected = ConversionException.class)
+    public void testGetEvaluationContextWithParameters_malformedExpressionDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("onOrBefore", "On or before", Date.class, null, "${start_of_today - 1 month}", null, false));
+        resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_defaultOfSeveralPartsWaitsForEachPart() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("first", "First", String.class, null, "A", null, false));
+        definition.addParameter(new Parameter("label", "Label", String.class, null, "${first}-${second}", null, false));
+        definition.addParameter(new Parameter("second", "Second", String.class, null, "B", null, false));
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
+        assertThat(evalContext.getParameterValue("label"), is((Object) "A-B"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testGetEvaluationContextWithParameters_missingRequiredCollectionParamWithUnknownUuidDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterTypeList", "Encounter Types", EncounterType.class, List.class, "no-such-uuid", null, true));
+        resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
     }
 
     private RequestContext buildRequestContext(String... paramNamesAndValues) {

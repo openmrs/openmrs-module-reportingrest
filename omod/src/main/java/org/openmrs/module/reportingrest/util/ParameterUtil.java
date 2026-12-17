@@ -37,8 +37,12 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ParameterUtil {
+
+    private static final Pattern EXPRESSION_PART = Pattern.compile("\\$\\{(.*?)\\}");
 
     /**
      * Converts simple JSON types to the correct types as specified in _parameters_.
@@ -163,7 +167,8 @@ public class ParameterUtil {
     /**
      * Gives each parameter that a request left out its default value, if it has one. A default that is an expression,
      * such as ${end_of_today} or ${endDate-1m}, is evaluated against the context, so it can refer to the value of
-     * another parameter, whichever of the two is declared first.
+     * another parameter, whichever of the two is declared first. A name in it that is neither a parameter nor a value
+     * of the context is left as text, which then fails to convert to a type such as a Date.
      *
      * @param leftOut the parameters the request left out, by the name they are read under; each one given a default
      *     is removed, so the parameters left in it have no value
@@ -176,7 +181,7 @@ public class ParameterUtil {
             resolved = false;
             for (Iterator<Map.Entry<String, Parameter>> i = leftOut.entrySet().iterator(); i.hasNext(); ) {
                 Map.Entry<String, Parameter> unset = i.next();
-                Object defaultValue = evaluateDefaultValue(unset.getValue(), evalContext);
+                Object defaultValue = evaluateDefaultValue(unset.getValue(), leftOut, evalContext);
                 if (defaultValue != null) {
                     evalContext.addParameterValue(unset.getKey(), defaultValue);
                     i.remove();
@@ -188,29 +193,33 @@ public class ParameterUtil {
 
     /**
      * @return the default value of the parameter, with an expression such as ${end_of_today} evaluated against the
-     *     given context, or null if it has none, if the expression refers to a value the context does not have, or if
-     *     a fixed default converts to null, such as the uuid of an object this server does not have
+     *     given context, or null if it has none, if the expression refers to a parameter that is still left out, or if
+     *     a fixed default converts to null, such as the uuid of an object this server does not have; a collection
+     *     default leaves out each item that converts to null, and is null if no item is left
      */
-    private static Object evaluateDefaultValue(Parameter param, EvaluationContext evalContext) {
+    private static Object evaluateDefaultValue(Parameter param, Map<String, Parameter> leftOut, EvaluationContext evalContext) {
         Object value = param.getDefaultValue();
         if (value instanceof String && EvaluationUtil.isExpression((String) value)) {
-            String expression = (String) value;
-            value = EvaluationUtil.evaluateExpression(expression, evalContext);
-            // EvaluationUtil gives back the expression's text when the value it refers to is missing
-            String stripped = EvaluationUtil.stripExpression(expression);
-            String referenced = EvaluationUtil.parseParameterNameFromExpression(stripped.split(EvaluationUtil.FORMAT_SEPARATOR, 2)[0]);
-            if (stripped.equals(value) && evalContext.getParameterValue(referenced) == null) {
-                return null;
+            Matcher part = EXPRESSION_PART.matcher((String) value);
+            while (part.find()) {
+                String referenced = EvaluationUtil.parseParameterNameFromExpression(part.group(1).split(EvaluationUtil.FORMAT_SEPARATOR, 2)[0]);
+                if (leftOut.containsKey(referenced)) {
+                    return null;
+                }
             }
+            value = EvaluationUtil.evaluateExpression((String) value, evalContext);
         }
         if (value == null || param.getCollectionType() == null) {
             return ConversionUtil.convert(value, param.getType());
         }
         Collection collection = newCollectionFor(param);
         for (Object item : value instanceof Collection ? (Collection) value : Collections.singletonList(value)) {
-            collection.add(ConversionUtil.convert(item, param.getType()));
+            Object converted = ConversionUtil.convert(item, param.getType());
+            if (converted != null) {
+                collection.add(converted);
+            }
         }
-        return collection;
+        return collection.isEmpty() ? null : collection;
     }
 
     /**
