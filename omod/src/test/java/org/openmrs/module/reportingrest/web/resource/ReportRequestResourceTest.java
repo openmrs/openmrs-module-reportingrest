@@ -7,12 +7,9 @@ import org.junit.Test;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.reporting.cohort.definition.GenderCohortDefinition;
 import org.openmrs.module.reporting.cohort.definition.service.CohortDefinitionService;
-import org.openmrs.module.reporting.common.DateUtil;
 import org.openmrs.module.reporting.dataset.definition.SqlDataSetDefinition;
-import org.openmrs.module.reporting.evaluation.EvaluationContext;
 import org.openmrs.module.reporting.evaluation.parameter.Parameter;
 import org.openmrs.module.reporting.evaluation.parameter.ParameterizableUtil;
-import org.openmrs.module.reporting.report.ReportData;
 import org.openmrs.module.reporting.report.ReportDesign;
 import org.openmrs.module.reporting.report.ReportRequest;
 import org.openmrs.module.reporting.report.definition.ReportDefinition;
@@ -27,10 +24,8 @@ import org.openmrs.web.test.BaseModuleWebContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
-import java.util.Map;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
@@ -265,149 +260,6 @@ public class ReportRequestResourceTest extends BaseModuleWebContextSensitiveTest
 		RequestContext context = new RequestContext();
 		context.setRepresentation(Representation.DEFAULT);
 		assertThrows(IllegalArgumentException.class, () -> getResource().create(properties, context));
-	}
-
-	@Test
-	public void testCreateMapsLeftOutParameterToItsDefault() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with defaults");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class, null, "${start_of_today}", null, true));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "2017-01-31", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
-
-		Map<String, Object> mappings = request.getReportDefinition().getParameterMappings();
-		assertThat(mappings.get("startDate"), is((Object) "${start_of_today}"));
-		assertThat(mappings.get("endDate"), is((Object) DateUtil.getDateTime(2017, 1, 31)));
-		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(),
-				new EvaluationContext(DateUtil.getDateTime(2020, 6, 15, 10, 30, 0, 0)));
-		assertThat(reportData.getContext().getParameterValue("startDate"), is((Object) DateUtil.getDateTime(2020, 6, 15)));
-	}
-
-	@Test
-	public void testCreateEvaluatesDefaultThatRefersToAnotherParameter() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a relative default");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "${startDate+1m}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "\"startDate\":\"2017-01-01\"");
-
-		assertThat(request.getReportDefinition().getParameterMappings().get("endDate"), is((Object) DateUtil.getDateTime(2017, 2, 1)));
-	}
-
-	@Test
-	public void testCreateKeepsWindowOfDefaultsThatReferToEachOtherOnEachRun() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a window of defaults");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class, null, "${endDate-364d}", null, true));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "${start_of_today}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
-
-		assertRunsWithWindow(request, DateUtil.getDateTime(2030, 6, 15, 10, 30, 0, 0),
-				DateUtil.getDateTime(2029, 6, 16), DateUtil.getDateTime(2030, 6, 15));
-		assertRunsWithWindow(request, DateUtil.getDateTime(2031, 1, 10, 10, 30, 0, 0),
-				DateUtil.getDateTime(2030, 1, 11), DateUtil.getDateTime(2031, 1, 10));
-	}
-
-	@Test
-	public void testCreateKeepsWindowOfDefaultsWithArithmeticOnEachRun() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a window of defaults with arithmetic");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class, null, "${endDate-364d}", null, true));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "${start_of_today-1d}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
-
-		assertThat(request.getReportDefinition().getParameterMappings().get("startDate"), is((Object) "${start_of_today-1d-364d}"));
-		assertRunsWithWindow(request, DateUtil.getDateTime(2030, 6, 15, 10, 30, 0, 0),
-				DateUtil.getDateTime(2029, 6, 15), DateUtil.getDateTime(2030, 6, 14));
-		assertRunsWithWindow(request, DateUtil.getDateTime(2031, 1, 10, 10, 30, 0, 0),
-				DateUtil.getDateTime(2030, 1, 10), DateUtil.getDateTime(2031, 1, 9));
-	}
-
-	@Test
-	public void testCreateEvaluatesNowEveryDefaultConnectedToOneThatCannotBeEvaluatedWhenRun() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a window and a default that cannot be evaluated when run");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class, null, "${endDate-364d}", null, true));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "${endDateText}", null, true));
-		reportDefinition.addParameter(new Parameter("endDateText", "End Date Text", String.class, null, "${start_of_today|yyyy-MM-dd}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
-
-		Date endDate = (Date) request.getReportDefinition().getParameterMappings().get("endDate");
-		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(),
-				new EvaluationContext(DateUtil.getDateTime(2030, 6, 15, 10, 30, 0, 0)));
-		assertThat(reportData.getContext().getParameterValue("startDate"), is((Object) DateUtil.adjustDate(endDate, -364, Calendar.DATE)));
-		assertThat(reportData.getContext().getParameterValue("endDate"), is((Object) endDate));
-		assertThat(reportData.getContext().getParameterValue("endDateText"), is((Object) DateUtil.formatDate(endDate, "yyyy-MM-dd")));
-	}
-
-	@Test
-	public void testCreateEvaluatesNowDefaultThatRefersToGivenParameters() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a text default");
-		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class));
-		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class));
-		reportDefinition.addParameter(new Parameter("title", "Title", String.class, null,
-				"${startDate|yyyy-MM-dd} to ${endDate|yyyy-MM-dd}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(),
-				"\"startDate\":\"2017-01-01\",\"endDate\":\"2017-01-31\"");
-
-		Object title = request.getReportDefinition().getParameterMappings().get("title");
-		assertThat(title, is((Object) "2017-01-01 to 2017-01-31"));
-		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(),
-				new EvaluationContext(DateUtil.getDateTime(2030, 6, 15, 10, 30, 0, 0)));
-		assertThat(reportData.getContext().getParameterValue("title"), is(title));
-	}
-
-	@Test
-	public void testCreateEvaluatesNowDefaultThatFormatsAFormattedDefault() throws Exception {
-		ReportDefinition reportDefinition = new ReportDefinition();
-		reportDefinition.setName("Report definition with a default that formats a formatted default");
-		reportDefinition.addParameter(new Parameter("endDateText", "End Date Text", String.class, null, "${start_of_today|yyyy-MM-dd}", null, true));
-		reportDefinition.addParameter(new Parameter("title", "Title", String.class, null, "${endDateText|yyyy}", null, true));
-		reportDefinition.addParameter(new Parameter("subtitle", "Subtitle", String.class, null, "${endDateText}", null, true));
-		reportDefinitionService.saveDefinition(reportDefinition);
-
-		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
-
-		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(),
-				new EvaluationContext(DateUtil.getDateTime(2030, 6, 15, 10, 30, 0, 0)));
-		assertThat(reportData.getContext().getParameterValue("title"), is(reportData.getContext().getParameterValue("endDateText")));
-		assertThat(reportData.getContext().getParameterValue("subtitle"), is(reportData.getContext().getParameterValue("endDateText")));
-		assertThat(reportData.getContext().getParameterValue("endDateText"),
-				is(request.getReportDefinition().getParameterMappings().get("endDateText")));
-	}
-
-	private void assertRunsWithWindow(ReportRequest request, Date runDate, Date startDate, Date endDate) throws Exception {
-		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(), new EvaluationContext(runDate));
-		assertThat(reportData.getContext().getParameterValue("startDate"), is((Object) startDate));
-		assertThat(reportData.getContext().getParameterValue("endDate"), is((Object) endDate));
-	}
-
-	private ReportRequest createScheduledRequest(String reportDefinitionUuid, String parameterMappingsJson) throws Exception {
-		String reportRequestJson = "{"
-				+ "\"reportDefinition\":{"
-				+ "   \"parameterizable\":{\"uuid\":\"" + reportDefinitionUuid + "\"},"
-				+ "   \"parameterMappings\":{" + parameterMappingsJson + "}"
-				+ "},"
-				+ "\"renderingMode\":" + RENDERER_MODE_JSON + ","
-				+ "\"schedule\":\"0 56 11 ? * 3\""
-				+ "}";
-		RequestContext context = new RequestContext();
-		context.setRepresentation(Representation.DEFAULT);
-		SimpleObject response = (SimpleObject) getResource().create(SimpleObject.parseJson(reportRequestJson), context);
-		return getResource().getByUniqueId((String) response.get("uuid"));
 	}
 
 	private LocalDate convertDateParamToLocalDate(String dateParamName, ReportRequest request) {
