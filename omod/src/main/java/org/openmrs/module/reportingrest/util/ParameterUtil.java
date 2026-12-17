@@ -32,8 +32,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -142,7 +142,7 @@ public class ParameterUtil {
     private static Collection newCollectionFor(Parameter parameter) {
         Class<? extends Collection> collectionType = parameter.getCollectionType();
         return collectionType == null ? null :
-                collectionType.equals(Set.class) ? new HashSet() : new ArrayList();
+                Set.class.isAssignableFrom(collectionType) ? new LinkedHashSet() : new ArrayList();
     }
 
     private static Resource getResourceFor(Class<?> type) {
@@ -168,7 +168,8 @@ public class ParameterUtil {
      * Gives each parameter that a request left out its default value, if it has one. A default that is an expression,
      * such as ${end_of_today} or ${endDate-1m}, is evaluated against the context, so it can refer to the value of
      * another parameter, whichever of the two is declared first. A name in it that is neither a parameter nor a value
-     * of the context is left as text, which then fails to convert to a type such as a Date.
+     * of the context is left as text, which a String parameter keeps as its value and which fails to convert to a type
+     * such as a Date.
      *
      * @param leftOut the parameters the request left out, by the name they are read under; each one given a default
      *     is removed, so the parameters left in it have no value

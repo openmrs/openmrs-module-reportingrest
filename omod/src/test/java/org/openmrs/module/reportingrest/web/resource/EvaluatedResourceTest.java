@@ -22,12 +22,14 @@ import org.openmrs.web.test.BaseModuleWebContextSensitiveTest;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.collection.IsIterableContainingInAnyOrder.containsInAnyOrder;
 import static org.hamcrest.core.Is.is;
+import static org.hamcrest.core.IsInstanceOf.instanceOf;
 import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -173,6 +175,14 @@ public class EvaluatedResourceTest extends BaseModuleWebContextSensitiveTest {
         EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
         Set<EncounterType> expected = Collections.singleton(Context.getEncounterService().getEncounterTypeByUuid("61ae96f4-6afe-4351-b6f8-cd4fc383cce1"));
         assertThat(evalContext.getParameterValue("encounterTypeList"), is((Object) expected));
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_setSubtypeCollectionDefaultIsASet() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterTypeList", "Encounter Types", EncounterType.class, LinkedHashSet.class, "61ae96f4-6afe-4351-b6f8-cd4fc383cce1", null, false));
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
+        assertThat(evalContext.getParameterValue("encounterTypeList"), instanceOf(LinkedHashSet.class));
     }
 
     @Test

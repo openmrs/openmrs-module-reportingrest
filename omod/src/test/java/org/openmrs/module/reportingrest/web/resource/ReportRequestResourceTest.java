@@ -7,9 +7,12 @@ import org.junit.Test;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.reporting.cohort.definition.GenderCohortDefinition;
 import org.openmrs.module.reporting.cohort.definition.service.CohortDefinitionService;
+import org.openmrs.module.reporting.common.DateUtil;
 import org.openmrs.module.reporting.dataset.definition.SqlDataSetDefinition;
+import org.openmrs.module.reporting.evaluation.EvaluationContext;
 import org.openmrs.module.reporting.evaluation.parameter.Parameter;
 import org.openmrs.module.reporting.evaluation.parameter.ParameterizableUtil;
+import org.openmrs.module.reporting.report.ReportData;
 import org.openmrs.module.reporting.report.ReportDesign;
 import org.openmrs.module.reporting.report.ReportRequest;
 import org.openmrs.module.reporting.report.definition.ReportDefinition;
@@ -26,6 +29,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
@@ -260,6 +264,52 @@ public class ReportRequestResourceTest extends BaseModuleWebContextSensitiveTest
 		RequestContext context = new RequestContext();
 		context.setRepresentation(Representation.DEFAULT);
 		assertThrows(IllegalArgumentException.class, () -> getResource().create(properties, context));
+	}
+
+	@Test
+	public void testCreateMapsLeftOutParameterToItsDefault() throws Exception {
+		ReportDefinition reportDefinition = new ReportDefinition();
+		reportDefinition.setName("Report definition with defaults");
+		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class, null, "${start_of_today}", null, true));
+		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "2017-01-31", null, true));
+		reportDefinitionService.saveDefinition(reportDefinition);
+
+		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "");
+
+		Map<String, Object> mappings = request.getReportDefinition().getParameterMappings();
+		assertThat(mappings.get("startDate"), is((Object) "${start_of_today}"));
+		assertThat(mappings.get("endDate"), is((Object) DateUtil.getDateTime(2017, 1, 31)));
+		ReportData reportData = reportDefinitionService.evaluate(request.getReportDefinition(),
+				new EvaluationContext(DateUtil.getDateTime(2020, 6, 15, 10, 30, 0, 0)));
+		assertThat(reportData.getContext().getParameterValue("startDate"), is((Object) DateUtil.getDateTime(2020, 6, 15)));
+	}
+
+	@Test
+	public void testCreateEvaluatesDefaultThatRefersToAnotherParameter() throws Exception {
+		ReportDefinition reportDefinition = new ReportDefinition();
+		reportDefinition.setName("Report definition with a relative default");
+		reportDefinition.addParameter(new Parameter("startDate", "Start Date", Date.class));
+		reportDefinition.addParameter(new Parameter("endDate", "End Date", Date.class, null, "${startDate+1m}", null, true));
+		reportDefinitionService.saveDefinition(reportDefinition);
+
+		ReportRequest request = createScheduledRequest(reportDefinition.getUuid(), "\"startDate\":\"2017-01-01\"");
+
+		assertThat(request.getReportDefinition().getParameterMappings().get("endDate"), is((Object) DateUtil.getDateTime(2017, 2, 1)));
+	}
+
+	private ReportRequest createScheduledRequest(String reportDefinitionUuid, String parameterMappingsJson) throws Exception {
+		String reportRequestJson = "{"
+				+ "\"reportDefinition\":{"
+				+ "   \"parameterizable\":{\"uuid\":\"" + reportDefinitionUuid + "\"},"
+				+ "   \"parameterMappings\":{" + parameterMappingsJson + "}"
+				+ "},"
+				+ "\"renderingMode\":" + RENDERER_MODE_JSON + ","
+				+ "\"schedule\":\"0 56 11 ? * 3\""
+				+ "}";
+		RequestContext context = new RequestContext();
+		context.setRepresentation(Representation.DEFAULT);
+		SimpleObject response = (SimpleObject) getResource().create(SimpleObject.parseJson(reportRequestJson), context);
+		return getResource().getByUniqueId((String) response.get("uuid"));
 	}
 
 	private LocalDate convertDateParamToLocalDate(String dateParamName, ReportRequest request) {

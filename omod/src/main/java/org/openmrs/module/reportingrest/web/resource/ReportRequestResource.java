@@ -18,6 +18,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.reporting.cohort.definition.CohortDefinition;
 import org.openmrs.module.reporting.definition.DefinitionContext;
+import org.openmrs.module.reporting.evaluation.EvaluationContext;
 import org.openmrs.module.reporting.evaluation.parameter.Mapped;
 import org.openmrs.module.reporting.evaluation.parameter.Parameter;
 import org.openmrs.module.reporting.evaluation.parameter.Parameterizable;
@@ -26,6 +27,7 @@ import org.openmrs.module.reporting.report.definition.ReportDefinition;
 import org.openmrs.module.reporting.report.definition.service.ReportDefinitionService;
 import org.openmrs.module.reporting.report.renderer.RenderingMode;
 import org.openmrs.module.reporting.report.service.ReportService;
+import org.openmrs.module.reportingrest.util.ParameterUtil;
 import org.openmrs.module.reportingrest.web.controller.ReportingRestController;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
 import org.openmrs.module.webservices.rest.web.RequestContext;
@@ -49,6 +51,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -175,18 +178,55 @@ public class ReportRequestResource extends DelegatingCrudResource<ReportRequest>
 		return reportRequest;
 	}
 
+	/**
+	 * A parameter the request leaves out takes its default value. A default that is an expression, such as
+	 * ${start_of_today}, is mapped as the expression when it evaluates to the parameter's type without the values of
+	 * other parameters, so that it is evaluated when the report runs, which for a scheduled request is each run. Any
+	 * other default is evaluated now, against the values the request gives.
+	 */
 	private Map<String, Object> buildParametersMap(ReportDefinition reportDefinition, ReportRequest reportRequest) {
 		Map<String, Object> parameterValues = new HashMap<String, Object>();
+		EvaluationContext context = new EvaluationContext();
+		Map<String, Parameter> unsetParams = new LinkedHashMap<String, Parameter>();
 		for (Parameter parameter : reportDefinition.getParameters()) {
-			Object convertedObj =
-					ConversionUtil.convert(reportRequest.getReportDefinition().getParameterMappings().get(parameter.getName()), parameter.getType());
+			Object requestedValue = reportRequest.getReportDefinition().getParameterMappings().get(parameter.getName());
+			if (requestedValue == null) {
+				unsetParams.put(parameter.getName(), parameter);
+				continue;
+			}
+			Object convertedObj = ConversionUtil.convert(requestedValue, parameter.getType());
 			if (parameter.isRequired() && convertedObj == null) {
 				throw new IllegalArgumentException("Parameter " + parameter.getName() + " is required");
 			}
+			context.addParameterValue(parameter.getName(), convertedObj);
 			parameterValues.put(parameter.getName(), convertedObj);
 		}
 
+		ParameterUtil.addDefaultValues(unsetParams, context);
+		for (Parameter parameter : reportDefinition.getParameters()) {
+			String name = parameter.getName();
+			if (unsetParams.containsKey(name)) {
+				if (parameter.isRequired()) {
+					throw new IllegalArgumentException("Parameter " + name + " is required");
+				}
+				parameterValues.put(name, null);
+			} else if (!parameterValues.containsKey(name)) {
+				parameterValues.put(name, isEvaluatedWhenRun(reportDefinition, parameter) ?
+						parameter.getDefaultValue() : context.getParameterValue(name));
+			}
+		}
+
 		return parameterValues;
+	}
+
+	private boolean isEvaluatedWhenRun(ReportDefinition reportDefinition, Parameter parameter) {
+		if (!(parameter.getDefaultValue() instanceof String) || parameter.getCollectionType() != null) {
+			return false;
+		}
+		Map<String, Object> mapping = Collections.singletonMap(parameter.getName(), parameter.getDefaultValue());
+		Object valueWhenRun = EvaluationContext.cloneForChild(new EvaluationContext(),
+				new Mapped<ReportDefinition>(reportDefinition, mapping)).getParameterValue(parameter.getName());
+		return parameter.getType().isInstance(valueWhenRun);
 	}
 
 	private RenderingMode findRenderingMode(ReportDefinition reportDefinition, ReportRequest reportRequest,
