@@ -86,9 +86,11 @@ public abstract class EvaluatedResource<T extends Evaluated> extends DelegatingC
 
     /**
      * Fetches all parameters needed for definition from the request. First looks at request parameters, and looks
-     * at postBody next. A parameter the request leaves out is not added when it has a default value, so that the
-     * reporting module applies the default when it evaluates the definition. The same holds for a single-valued
-     * parameter given as null in the postBody; a collection parameter given as null is added as an empty collection.
+     * at postBody next. When there is no parameterPrefix, a parameter the request leaves out is not added when it has
+     * a default value, so that the reporting module applies the default when it evaluates the definition; a
+     * single-valued parameter given as null in the postBody counts as left out. Otherwise a left-out parameter is
+     * added as null, or is reported missing when it is required. A collection parameter given as null in the postBody
+     * is added as an empty collection.
      *
      * @param definition
      * @param requestContext
