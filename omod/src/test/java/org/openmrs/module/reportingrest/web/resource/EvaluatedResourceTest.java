@@ -155,6 +155,32 @@ public class EvaluatedResourceTest extends BaseModuleWebContextSensitiveTest {
     }
 
     @Test
+    public void testGetEvaluationContextWithParameters_missingCollectionParamWithDefaultIsLeftOut() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterTypeList", "Encounter Types", EncounterType.class, List.class, "61ae96f4-6afe-4351-b6f8-cd4fc383cce1"));
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, null);
+        assertFalse(evalContext.containsParameter("encounterTypeList"));
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_nullCollectionInPostBodyWithDefaultIsEmpty() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("encounterTypeList", "Encounter Types", EncounterType.class, List.class, "61ae96f4-6afe-4351-b6f8-cd4fc383cce1"));
+        SimpleObject postBody = new SimpleObject().add("encounterTypeList", null);
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, postBody);
+        assertThat(((List<EncounterType>) evalContext.getParameterValue("encounterTypeList")).size(), is(0));
+    }
+
+    @Test
+    public void testGetEvaluationContextWithParameters_paramFromBodyWinsOverDefault() throws Exception {
+        EncounterCohortDefinition definition = new EncounterCohortDefinition();
+        definition.addParameter(new Parameter("timeQualifier", "Time Qualifier", TimeQualifier.class, null, "LAST"));
+        SimpleObject postBody = new SimpleObject().add("timeQualifier", "FIRST");
+        EvaluationContext evalContext = resource.getEvaluationContextWithParameters(definition, buildRequestContext(), null, postBody);
+        assertThat((TimeQualifier) evalContext.getParameterValue("timeQualifier"), is(TimeQualifier.FIRST));
+    }
+
+    @Test
     public void testGetEvaluationContextWithParameters_paramFromRequestWinsOverDefault() throws Exception {
         EncounterCohortDefinition definition = new EncounterCohortDefinition();
         definition.addParameter(new Parameter("timeQualifier", "Time Qualifier", TimeQualifier.class, null, "LAST"));
