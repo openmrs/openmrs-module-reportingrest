@@ -178,8 +178,11 @@ public class ReportRequestResource extends DelegatingCrudResource<ReportRequest>
 	private Map<String, Object> buildParametersMap(ReportDefinition reportDefinition, ReportRequest reportRequest) {
 		Map<String, Object> parameterValues = new HashMap<String, Object>();
 		for (Parameter parameter : reportDefinition.getParameters()) {
-			Object convertedObj =
-					ConversionUtil.convert(reportRequest.getReportDefinition().getParameterMappings().get(parameter.getName()), parameter.getType());
+			Object mapping = reportRequest.getReportDefinition().getParameterMappings().get(parameter.getName());
+			if (mapping == null && parameter.getDefaultValue() != null) {
+				continue;
+			}
+			Object convertedObj = ConversionUtil.convert(mapping, parameter.getType());
 			if (parameter.isRequired() && convertedObj == null) {
 				throw new IllegalArgumentException("Parameter " + parameter.getName() + " is required");
 			}

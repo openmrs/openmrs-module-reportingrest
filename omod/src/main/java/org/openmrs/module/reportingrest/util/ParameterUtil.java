@@ -17,8 +17,6 @@ package org.openmrs.module.reportingrest.util;
 import org.apache.commons.beanutils.PropertyUtils;
 import org.openmrs.api.APIException;
 import org.openmrs.api.context.Context;
-import org.openmrs.module.reporting.evaluation.EvaluationContext;
-import org.openmrs.module.reporting.evaluation.EvaluationUtil;
 import org.openmrs.module.reporting.evaluation.parameter.Mapped;
 import org.openmrs.module.reporting.evaluation.parameter.Parameter;
 import org.openmrs.module.reporting.evaluation.parameter.Parameterizable;
@@ -30,19 +28,13 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class ParameterUtil {
-
-    private static final Pattern EXPRESSION_PART = Pattern.compile("\\$\\{(.*?)\\}");
 
     /**
      * Converts simple JSON types to the correct types as specified in _parameters_.
@@ -142,7 +134,7 @@ public class ParameterUtil {
     private static Collection newCollectionFor(Parameter parameter) {
         Class<? extends Collection> collectionType = parameter.getCollectionType();
         return collectionType == null ? null :
-                Set.class.isAssignableFrom(collectionType) ? new LinkedHashSet() : new ArrayList();
+                collectionType.equals(Set.class) ? new HashSet() : new ArrayList();
     }
 
     private static Resource getResourceFor(Class<?> type) {
@@ -162,65 +154,6 @@ public class ParameterUtil {
             }
         }
         return null;
-    }
-
-    /**
-     * Gives each parameter that a request left out its default value, if it has one. A default that is an expression,
-     * such as ${end_of_today} or ${endDate-1m}, is evaluated against the context, so it can refer to the value of
-     * another parameter, whichever of the two is declared first. A name in it that is neither a parameter nor a value
-     * of the context is left as text, which a String parameter keeps as its value and which fails to convert to a type
-     * such as a Date.
-     *
-     * @param leftOut the parameters the request left out, by the name they are read under; each one given a default
-     *     is removed, so the parameters left in it have no value
-     * @param evalContext the context holding the parameter values the request gave, to which the defaults are added
-     */
-    public static void addDefaultValues(Map<String, Parameter> leftOut, EvaluationContext evalContext) {
-        // repeat while any default resolves, so that a default can refer to one declared after it
-        boolean resolved = true;
-        while (resolved) {
-            resolved = false;
-            for (Iterator<Map.Entry<String, Parameter>> i = leftOut.entrySet().iterator(); i.hasNext(); ) {
-                Map.Entry<String, Parameter> unset = i.next();
-                Object defaultValue = evaluateDefaultValue(unset.getValue(), leftOut, evalContext);
-                if (defaultValue != null) {
-                    evalContext.addParameterValue(unset.getKey(), defaultValue);
-                    i.remove();
-                    resolved = true;
-                }
-            }
-        }
-    }
-
-    /**
-     * @return the default value of the parameter, with an expression such as ${end_of_today} evaluated against the
-     *     given context, or null if it has none, if the expression refers to a parameter that is still left out, or if
-     *     a fixed default converts to null, such as the uuid of an object this server does not have; a collection
-     *     default leaves out each item that converts to null, and is null if no item is left
-     */
-    private static Object evaluateDefaultValue(Parameter param, Map<String, Parameter> leftOut, EvaluationContext evalContext) {
-        Object value = param.getDefaultValue();
-        if (value instanceof String && EvaluationUtil.isExpression((String) value)) {
-            Matcher part = EXPRESSION_PART.matcher((String) value);
-            while (part.find()) {
-                String referenced = EvaluationUtil.parseParameterNameFromExpression(part.group(1).split(EvaluationUtil.FORMAT_SEPARATOR, 2)[0]);
-                if (leftOut.containsKey(referenced)) {
-                    return null;
-                }
-            }
-            value = EvaluationUtil.evaluateExpression((String) value, evalContext);
-        }
-        if (value == null || param.getCollectionType() == null) {
-            return ConversionUtil.convert(value, param.getType());
-        }
-        Collection collection = newCollectionFor(param);
-        for (Object item : value instanceof Collection ? (Collection) value : Collections.singletonList(value)) {
-            Object converted = ConversionUtil.convert(item, param.getType());
-            if (converted != null) {
-                collection.add(converted);
-            }
-        }
-        return collection.isEmpty() ? null : collection;
     }
 
     /**

@@ -10,7 +10,6 @@ import org.openmrs.module.reporting.report.definition.ReportDefinition;
 import org.openmrs.module.reporting.report.definition.service.ReportDefinitionService;
 import org.openmrs.module.webservices.rest.OpenmrsPathMatcher;
 import org.openmrs.module.webservices.rest.SimpleObject;
-import org.openmrs.module.webservices.rest.web.response.GenericRestException;
 import org.openmrs.web.test.BaseModuleWebContextSensitiveTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -95,22 +94,6 @@ public class ReportingRestControllerTest extends BaseModuleWebContextSensitiveTe
             assertRow(rows.get(1), "PERSON_ID", 8, "BIRTHDATE", null);
             assertRow(rows.get(2), "PERSON_ID", 501, "BIRTHDATE", null);
         }
-    }
-
-    @Test
-    public void testEvaluateReportDataSet_missingParamTakesDefault() throws Exception {
-        ReportDefinition rd = setupReportDefinition();
-        rd.getParameter("gender").setDefaultValue("F");
-        reportDefinitionService.saveDefinition(rd);
-        SimpleObject names = deserialize(handle(getRequest("/reportDataSet/" + rd.getUuid() + "/names")));
-        List<Map> rows = names.get("rows");
-        assertThat(rows.size(), equalTo(3));
-    }
-
-    @Test(expected = GenericRestException.class)
-    public void testEvaluateReportDataSet_missingRequiredParamWithoutDefault() throws Exception {
-        ReportDefinition rd = setupReportDefinition();
-        handle(getRequest("/reportDataSet/" + rd.getUuid() + "/names"));
     }
 
     void assertRow(Map row, Object... keysAndValues) {

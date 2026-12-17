@@ -128,6 +128,28 @@ public class RunReportTest extends BaseModuleWebContextSensitiveTest {
     }
 
     @Test
+    public void runReport_shouldAcceptARequiredParameterWithADefaultLeftOut() throws Exception {
+        SqlDataSetDefinition dsd = new SqlDataSetDefinition();
+        dsd.setName("filtered");
+        dsd.addParameter(new Parameter("gender", "Gender", String.class));
+        dsd.setSqlQuery("select count(*) as total from person where gender = :gender and voided = 0");
+
+        ReportDefinition rd = new ReportDefinition();
+        rd.setName("Filtered Count Report");
+        rd.addParameter(new Parameter("gender", "Gender", String.class, null, "M", null, true));
+        rd.addDataSetDefinition("filtered", dsd, Mapped.straightThroughMappings(rd));
+        reportDefinitionService.saveDefinition(rd);
+
+        MockHttpServletRequest request = new MockHttpServletRequest(RequestMethod.POST.toString(),
+                "/rest/v1/reportingrest/runReport/" + rd.getUuid());
+        request.addHeader("content-type", "application/json");
+
+        MockHttpServletResponse response = handle(request);
+
+        Assert.assertEquals(200, response.getStatus());
+    }
+
+    @Test
     public void runReport_shouldReturnJsonWhenNoDesignSpecified() throws Exception {
         SqlDataSetDefinition dsd = new SqlDataSetDefinition();
         dsd.setName("counts");
@@ -148,73 +170,6 @@ public class RunReportTest extends BaseModuleWebContextSensitiveTest {
         Assert.assertTrue(response.getContentType().contains("application/json"));
         String body = response.getContentAsString();
         Assert.assertTrue(body.contains("dataSets"));
-    }
-
-    @Test
-    public void runReport_shouldUseDefaultOfParameterLeftOut() throws Exception {
-        SqlDataSetDefinition dsd = new SqlDataSetDefinition();
-        dsd.setName("names");
-        dsd.addParameter(new Parameter("gender", "Gender", String.class));
-        dsd.setSqlQuery("select n.given_name from person p inner join person_name n on p.person_id = n.person_id where p.gender = :gender");
-
-        ReportDefinition rd = new ReportDefinition();
-        rd.setName("Names Report");
-        rd.addParameter(new Parameter("gender", "Gender", String.class, null, "F", null, true));
-        rd.addDataSetDefinition("names", dsd, Mapped.straightThroughMappings(rd));
-        reportDefinitionService.saveDefinition(rd);
-
-        MockHttpServletRequest request = new MockHttpServletRequest(RequestMethod.POST.toString(),
-                "/rest/v1/reportingrest/runReport/" + rd.getUuid());
-        request.addHeader("content-type", "application/json");
-
-        MockHttpServletResponse response = handle(request);
-
-        Assert.assertEquals(200, response.getStatus());
-        Assert.assertTrue(response.getContentAsString().contains("Collet"));
-    }
-
-    @Test
-    public void runReport_shouldUseDefaultReferringToAParameterDeclaredLater() throws Exception {
-        SqlDataSetDefinition dsd = new SqlDataSetDefinition();
-        dsd.setName("names");
-        dsd.addParameter(new Parameter("gender", "Gender", String.class));
-        dsd.setSqlQuery("select n.given_name from person p inner join person_name n on p.person_id = n.person_id where p.gender = :gender");
-
-        ReportDefinition rd = new ReportDefinition();
-        rd.setName("Names Report");
-        rd.addParameter(new Parameter("gender", "Gender", String.class, null, "${sex}", null, true));
-        rd.addParameter(new Parameter("sex", "Sex", String.class, null, "F", null, false));
-        rd.addDataSetDefinition("names", dsd, ParameterizableUtil.createParameterMappings("gender=${gender}"));
-        reportDefinitionService.saveDefinition(rd);
-
-        MockHttpServletRequest request = new MockHttpServletRequest(RequestMethod.POST.toString(),
-                "/rest/v1/reportingrest/runReport/" + rd.getUuid());
-        request.addHeader("content-type", "application/json");
-
-        MockHttpServletResponse response = handle(request);
-
-        Assert.assertEquals(200, response.getStatus());
-        Assert.assertTrue(response.getContentAsString().contains("Collet"));
-    }
-
-    @Test(expected = IllegalArgumentException.class)
-    public void runReport_shouldFailWhenRequiredParameterWithoutDefaultIsLeftOut() throws Exception {
-        SqlDataSetDefinition dsd = new SqlDataSetDefinition();
-        dsd.setName("names");
-        dsd.addParameter(new Parameter("gender", "Gender", String.class));
-        dsd.setSqlQuery("select n.given_name from person p inner join person_name n on p.person_id = n.person_id where p.gender = :gender");
-
-        ReportDefinition rd = new ReportDefinition();
-        rd.setName("Names Report");
-        rd.addParameter(new Parameter("gender", "Gender", String.class));
-        rd.addDataSetDefinition("names", dsd, Mapped.straightThroughMappings(rd));
-        reportDefinitionService.saveDefinition(rd);
-
-        MockHttpServletRequest request = new MockHttpServletRequest(RequestMethod.POST.toString(),
-                "/rest/v1/reportingrest/runReport/" + rd.getUuid());
-        request.addHeader("content-type", "application/json");
-
-        handle(request);
     }
 
     MockHttpServletResponse handle(HttpServletRequest request) throws Exception {

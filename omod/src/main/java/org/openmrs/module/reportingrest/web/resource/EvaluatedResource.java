@@ -8,7 +8,6 @@ import org.openmrs.module.reporting.evaluation.Evaluated;
 import org.openmrs.module.reporting.evaluation.EvaluationContext;
 import org.openmrs.module.reporting.evaluation.EvaluationException;
 import org.openmrs.module.reporting.evaluation.parameter.Parameter;
-import org.openmrs.module.reportingrest.util.ParameterUtil;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
 import org.openmrs.module.webservices.rest.web.RequestContext;
@@ -23,10 +22,8 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import javax.servlet.http.HttpServletRequest;
 
@@ -89,9 +86,8 @@ public abstract class EvaluatedResource<T extends Evaluated> extends DelegatingC
 
     /**
      * Fetches all parameters needed for definition from the request. First looks at request parameters, and looks
-     * at postBody next. Unless a parameterPrefix is given, a parameter found in neither takes its default value,
-     * evaluated if it is an expression, and so does a single-valued parameter given as null in the postBody. A value
-     * that is given keeps what it converts to, even when that is null.
+     * at postBody next. A parameter the request leaves out, or gives as null in the postBody, is not added when it has
+     * a default value, so that the reporting module applies the default when it evaluates the definition.
      *
      * @param definition
      * @param requestContext
@@ -103,7 +99,6 @@ public abstract class EvaluatedResource<T extends Evaluated> extends DelegatingC
     protected EvaluationContext getEvaluationContextWithParameters(Definition definition, RequestContext requestContext, String parameterPrefix, SimpleObject postBody) throws ConversionException {
         HttpServletRequest request = requestContext.getRequest();
         EvaluationContext evalContext = new EvaluationContext();
-        Map<String, Parameter> unsetParams = new LinkedHashMap<String, Parameter>();
 
         // get the params off the requestContext and put them on the evalContext
         for (Parameter param : definition.getParameters()) {
@@ -158,23 +153,14 @@ public abstract class EvaluatedResource<T extends Evaluated> extends DelegatingC
                 }
             }
 
-            if (leftOut) {
-                unsetParams.put(paramName, param);
-            } else if (param.isRequired() && convertedValue == null) {
+            if (leftOut && param.getDefaultValue() != null && !StringUtils.hasText(parameterPrefix)) {
+                continue;
+            }
+            if (param.isRequired() && convertedValue == null) {
                 throw new IllegalArgumentException("Missing parameter: " + paramName);
             }
 
             evalContext.addParameterValue(paramName, convertedValue);
-        }
-
-        // a prefixed name is not the one the definition reads, so a default there would not be used
-        if (!StringUtils.hasText(parameterPrefix)) {
-            ParameterUtil.addDefaultValues(unsetParams, evalContext);
-        }
-        for (Map.Entry<String, Parameter> unset : unsetParams.entrySet()) {
-            if (unset.getValue().isRequired()) {
-                throw new IllegalArgumentException("Missing parameter: " + unset.getKey());
-            }
         }
         return evalContext;
     }

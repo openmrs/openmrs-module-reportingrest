@@ -30,6 +30,7 @@ import java.util.List;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -260,6 +261,30 @@ public class ReportRequestResourceTest extends BaseModuleWebContextSensitiveTest
 		RequestContext context = new RequestContext();
 		context.setRepresentation(Representation.DEFAULT);
 		assertThrows(IllegalArgumentException.class, () -> getResource().create(properties, context));
+	}
+
+	@Test
+	public void testCreateLeavesOutAParameterWithADefaultSoItIsAppliedWhenTheRequestRuns() throws Exception {
+		ReportDefinition reportDefinition = reportDefinitionService.getDefinitionByUuid(REPORT_DEFINITION_UUID);
+		reportDefinition.getParameter("startDate").setDefaultValue("${start_of_today-364d}");
+		reportDefinition.getParameter("endDate").setDefaultValue("${start_of_today}");
+		reportDefinitionService.saveDefinition(reportDefinition);
+		String reportRequestJson = "{\n" +
+				"  \"status\": \"REQUESTED\",\n" +
+				"  \"priority\": \"NORMAL\",\n" +
+				"  \"reportDefinition\":{\"parameterizable\":{\"uuid\":\"" + REPORT_DEFINITION_UUID + "\"},\n" +
+				"    \"parameterMappings\":{\"endDate\":\"2017-01-31\"}},\n" +
+				"  \"renderingMode\":" + RENDERER_MODE_JSON +
+				"}";
+
+		SimpleObject properties = SimpleObject.parseJson(reportRequestJson);
+		RequestContext context = new RequestContext();
+		context.setRepresentation(Representation.DEFAULT);
+		SimpleObject response = (SimpleObject) getResource().create(properties, context);
+
+		ReportRequest request = getResource().getByUniqueId((String) response.get("uuid"));
+		assertFalse(request.getReportDefinition().getParameterMappings().containsKey("startDate"));
+		assertEquals(LocalDate.parse("2017-01-31"), convertDateParamToLocalDate("endDate", request));
 	}
 
 	private LocalDate convertDateParamToLocalDate(String dateParamName, ReportRequest request) {

@@ -26,7 +26,6 @@ import org.openmrs.module.reporting.report.definition.ReportDefinition;
 import org.openmrs.module.reporting.report.definition.service.ReportDefinitionService;
 import org.openmrs.module.reporting.report.renderer.RenderingMode;
 import org.openmrs.module.reporting.report.service.ReportService;
-import org.openmrs.module.reportingrest.util.ParameterUtil;
 import org.openmrs.module.reportingrest.web.ReportFile;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
@@ -52,9 +51,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Controller for {@link CohortDefinition}s
@@ -129,21 +126,16 @@ public class ReportingRestController extends MainResourceController {
             throw new ObjectNotFoundException("Data set definition not found: " +  dataSetKey);
         }
         EvaluationContext context = new EvaluationContext();
-        Map<String, Parameter> unsetParams = new LinkedHashMap<String, Parameter>();
         for (Parameter parameter : reportDefinition.getParameters()) {
             String value = request.getParameter(parameter.getName());
             if (StringUtils.isEmpty(value)) {
-                unsetParams.put(parameter.getName(), parameter);
+                if (parameter.isRequired()) {
+                    throw new GenericRestException("Parameter " + parameter.getName() + " is required");
+                }
             }
             else {
                 Object convertedValue = ConversionUtil.convert(value, parameter.getType());
                 context.addParameterValue(parameter.getName(), convertedValue);
-            }
-        }
-        ParameterUtil.addDefaultValues(unsetParams, context);
-        for (Parameter parameter : unsetParams.values()) {
-            if (parameter.isRequired()) {
-                throw new GenericRestException("Parameter " + parameter.getName() + " is required");
             }
         }
         try {
@@ -211,18 +203,11 @@ public class ReportingRestController extends MainResourceController {
 
     private EvaluationContext buildEvaluationContext(ReportDefinition definition, HttpServletRequest request) {
         EvaluationContext evalContext = new EvaluationContext();
-        Map<String, Parameter> unsetParams = new LinkedHashMap<String, Parameter>();
         for (Parameter param : definition.getParameters()) {
             String value = request.getParameter(param.getName());
             if (value != null) {
                 evalContext.addParameterValue(param.getName(), ConversionUtil.convert(value, param.getType()));
-            } else {
-                unsetParams.put(param.getName(), param);
-            }
-        }
-        ParameterUtil.addDefaultValues(unsetParams, evalContext);
-        for (Parameter param : unsetParams.values()) {
-            if (param.isRequired()) {
+            } else if (param.isRequired() && param.getDefaultValue() == null) {
                 throw new IllegalArgumentException("Missing required parameter: " + param.getName());
             }
         }
